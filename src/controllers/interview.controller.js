@@ -5,20 +5,37 @@ const {
   generateResumePdf,
 } = require("../services/ai.service");
 const interviewReportModel = require("../models/interviewReport.model");
+const {
+  MAX_JOB_DESCRIPTION_CHARS,
+  MAX_SELF_DESCRIPTION_CHARS,
+  MAX_RESUME_TEXT_CHARS,
+  MAX_RESUME_PAGES,
+  sanitizeText,
+  sanitizeWithLimit,
+} = require("../utils/textSanitizer");
 
 /**
  * @description Controller to generate interview report based on user self description, resume and job description.
  */
 async function generateInterviewReportController(req, res) {
   try {
-    const jobDescription =
-      typeof req.body.jobDescription === "string"
-        ? req.body.jobDescription.trim()
-        : "";
-    const selfDescription =
-      typeof req.body.selfDescription === "string"
-        ? req.body.selfDescription.trim()
-        : "";
+    const { text: jobDescription, error: jdError } = sanitizeWithLimit(
+      req.body.jobDescription,
+      MAX_JOB_DESCRIPTION_CHARS,
+      "Job description",
+    );
+    if (jdError) {
+      return res.status(400).json({ message: jdError });
+    }
+
+    const { text: selfDescription, error: sdError } = sanitizeWithLimit(
+      req.body.selfDescription,
+      MAX_SELF_DESCRIPTION_CHARS,
+      "Self-description",
+    );
+    if (sdError) {
+      return res.status(400).json({ message: sdError });
+    }
 
     if (!jobDescription) {
       return res.status(400).json({
@@ -34,17 +51,40 @@ async function generateInterviewReportController(req, res) {
 
     let resumeText = "";
     if (req.file) {
+      let parser = null;
       try {
-        const resumeContent = await new pdfParse.PDFParse(
-          Uint8Array.from(req.file.buffer),
-        ).getText();
-        resumeText = (resumeContent?.text || "").trim();
+        parser = new pdfParse.PDFParse(Uint8Array.from(req.file.buffer));
+        const info = await parser.getInfo();
+        const totalPages = info?.total ?? 0;
+
+        if (totalPages > MAX_RESUME_PAGES) {
+          return res.status(400).json({
+            message: `Resume PDF must be ${MAX_RESUME_PAGES} pages or fewer (uploaded ${totalPages} pages).`,
+          });
+        }
+
+        const resumeContent = await parser.getText();
+        const contentPages = resumeContent?.total ?? totalPages;
+        if (contentPages > MAX_RESUME_PAGES) {
+          return res.status(400).json({
+            message: `Resume PDF must be ${MAX_RESUME_PAGES} pages or fewer.`,
+          });
+        }
+
+        resumeText = sanitizeText(resumeContent?.text || "");
+        if (resumeText.length > MAX_RESUME_TEXT_CHARS) {
+          resumeText = resumeText.slice(0, MAX_RESUME_TEXT_CHARS).trim();
+        }
       } catch (parseError) {
         console.error("Failed to parse resume PDF:", parseError);
         return res.status(400).json({
           message:
             "Could not extract text from the uploaded PDF. Please try another PDF or provide a self-description.",
         });
+      } finally {
+        if (parser?.destroy) {
+          await parser.destroy().catch(() => {});
+        }
       }
 
       if (!resumeText && !selfDescription) {
@@ -119,6 +159,42 @@ async function getInterviewReportByIdController(req, res) {
 }
 
 /**
+ * @description Controller to delete an interview report (including stored resume/self-description) by interviewId.
+ */
+async function deleteInterviewReportController(req, res) {
+  try {
+    const { interviewId } = req.params;
+
+    if (!mongoose.isValidObjectId(interviewId)) {
+      return res.status(400).json({
+        message: "Invalid interview report ID.",
+      });
+    }
+
+    const deletedReport = await interviewReportModel.findOneAndDelete({
+      _id: interviewId,
+      user: req.user.id,
+    });
+
+    if (!deletedReport) {
+      return res.status(404).json({
+        message: "Interview report not found.",
+      });
+    }
+
+    return res.status(200).json({
+      message: "Interview report and stored resume data deleted successfully.",
+      deletedId: interviewId,
+    });
+  } catch (error) {
+    console.error("Error deleting interview report:", error);
+    return res.status(500).json({
+      message: "Failed to delete interview report.",
+    });
+  }
+}
+
+/**
  * @description Controller to get all interview reports of logged in user.
  */
 async function getAllInterviewReportsController(req, res) {
@@ -127,7 +203,7 @@ async function getAllInterviewReportsController(req, res) {
       .find({ user: req.user.id })
       .sort({ createdAt: -1 })
       .select(
-        "-resume -selfDescription -jobDescription -__v -technicalQuestions -behavioralQuestions -skillGaps -preparationPlan",
+        "-resume -selfDescription -jobDescription -__v -technicalQuestions -behavioralQuestions -skillGaps -preparationPlan -scoreBreakdown",
       );
 
     return res.status(200).json({
@@ -191,6 +267,7 @@ async function generateResumePdfController(req, res) {
 module.exports = {
   generateInterviewReportController,
   getInterviewReportByIdController,
+  deleteInterviewReportController,
   getAllInterviewReportsController,
   generateResumePdfController,
 };

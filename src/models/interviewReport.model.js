@@ -1,10 +1,10 @@
 const mongoose = require("mongoose");
 
-const technicalQuestionSchema = new mongoose.Schema(
+const questionSchema = new mongoose.Schema(
   {
     question: {
       type: String,
-      required: [true, "Technical question is required"],
+      required: [true, "Question is required"],
     },
     intention: {
       type: String,
@@ -13,24 +13,27 @@ const technicalQuestionSchema = new mongoose.Schema(
     answer: {
       type: String,
       required: [true, "Answer is required"],
+    },
+    mappedToType: {
+      type: String,
+      enum: ["gap", "resume_claim", "jd_requirement"],
+    },
+    mappedReference: {
+      type: String,
     },
   },
   { _id: false },
 );
 
-const behavioralQuestionSchema = new mongoose.Schema(
+const scoreCriterionSchema = new mongoose.Schema(
   {
-    question: {
-      type: String,
-      required: [true, "Behavioral question is required"],
+    score: {
+      type: Number,
+      min: 0,
+      max: 100,
     },
-    intention: {
+    evidence: {
       type: String,
-      required: [true, "Intention is required"],
-    },
-    answer: {
-      type: String,
-      required: [true, "Answer is required"],
     },
   },
   { _id: false },
@@ -47,6 +50,15 @@ const skillGapsSchema = new mongoose.Schema(
       enum: ["low", "medium", "high"],
       required: [true, "severity is required"],
     },
+    jdQuote: {
+      type: String,
+    },
+    resumeEvidence: {
+      type: String,
+    },
+    howToBridge: {
+      type: String,
+    },
   },
   { _id: false },
 );
@@ -60,6 +72,12 @@ const preparationPlanSchema = new mongoose.Schema(
     focus: {
       type: String,
       required: [true, "Focus is required"],
+    },
+    timeBudget: {
+      type: String,
+    },
+    deliverable: {
+      type: String,
     },
     tasks: [
       {
@@ -89,8 +107,14 @@ const interviewReportSchema = new mongoose.Schema(
       min: 0,
       max: 100,
     },
-    technicalQuestions: [technicalQuestionSchema],
-    behavioralQuestions: [behavioralQuestionSchema],
+    scoreBreakdown: {
+      skillsMatch: scoreCriterionSchema,
+      experienceMatch: scoreCriterionSchema,
+      projectRelevance: scoreCriterionSchema,
+      domainFit: scoreCriterionSchema,
+    },
+    technicalQuestions: [questionSchema],
+    behavioralQuestions: [questionSchema],
     skillGaps: [skillGapsSchema],
     preparationPlan: [preparationPlanSchema],
     user: {
