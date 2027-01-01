@@ -6,7 +6,6 @@ const {
   generateResumePdf,
   evaluateCandidateAnswer,
   generateCoachReplyStream,
-  generateCoachSuggestions,
 } = require("../services/ai.service");
 const { buildJakeLatexCode } = require("../utils/resumeTemplate");
 const interviewReportModel = require("../models/interviewReport.model");
@@ -745,16 +744,10 @@ async function streamCoachController(req, res) {
       { new: true },
     );
 
-    const suggestedPrompts = await generateCoachSuggestions({
-      contextLabel: streamResult.contextLabel,
-      userMessage: message,
-      reply: streamResult.reply,
-    });
-
     sendSseEvent("done", {
       reply: streamResult.reply,
       contextLabel: streamResult.contextLabel,
-      suggestedPrompts,
+      suggestedPrompts: streamResult.suggestedPrompts,
       coachMessages: updatedReport?.coachMessages || [],
     });
     return res.end();
