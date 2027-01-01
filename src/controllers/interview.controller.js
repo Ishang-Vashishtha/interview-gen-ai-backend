@@ -4,7 +4,6 @@ const {
   generateInterviewReport,
   generateResumePdf,
   evaluateCandidateAnswer,
-  generateCoachReply,
   generateCoachReplyStream,
   generateCoachSuggestions,
 } = require("../services/ai.service");
@@ -560,96 +559,6 @@ async function streamCoachController(req, res) {
 }
 
 /**
- * @description Controller to handle follow-up coach questions with pinned or inferred context.
- */
-async function askCoachController(req, res) {
-  try {
-    const { interviewId } = req.params;
-    if (!mongoose.isValidObjectId(interviewId)) {
-      return res.status(400).json({ message: "Invalid interview report ID." });
-    }
-
-    const { text: message, error: msgError } = sanitizeWithLimit(
-      req.body.message,
-      MAX_COACH_MESSAGE_CHARS,
-      "Coach message",
-    );
-    if (msgError) {
-      return res.status(400).json({ message: msgError });
-    }
-    if (!message) {
-      return res
-        .status(400)
-        .json({ message: "Please enter a question for the coach." });
-    }
-
-    const activeSection = ["technical", "behavioral", "roadmap"].includes(
-      req.body.activeSection,
-    )
-      ? req.body.activeSection
-      : "technical";
-
-    const rawPinned = req.body.pinnedItem;
-    const pinnedItem =
-      rawPinned &&
-      ["technical", "behavioral", "roadmap"].includes(rawPinned.type) &&
-      Number.isInteger(rawPinned.index) &&
-      rawPinned.index >= 0
-        ? { type: rawPinned.type, index: rawPinned.index }
-        : null;
-
-    const interviewReport = await interviewReportModel.findOne({
-      _id: interviewId,
-      user: req.user.id,
-    });
-
-    if (!interviewReport) {
-      return res.status(404).json({ message: "Interview report not found." });
-    }
-
-    const coachResult = await generateCoachReply({
-      report: interviewReport,
-      activeSection,
-      pinnedItem,
-      message,
-    });
-
-    const nextMessages = [
-      ...(interviewReport.coachMessages || []),
-      {
-        role: "user",
-        content: message,
-        contextLabel: coachResult.contextLabel,
-        createdAt: new Date(),
-      },
-      {
-        role: "assistant",
-        content: coachResult.reply,
-        contextLabel: coachResult.contextLabel,
-        createdAt: new Date(),
-      },
-    ].slice(-20);
-
-    interviewReport.coachMessages = nextMessages;
-    await interviewReport.save();
-
-    return res.status(200).json({
-      message: "Coach reply generated.",
-      reply: coachResult.reply,
-      suggestedPrompts: coachResult.suggestedPrompts,
-      contextLabel: coachResult.contextLabel,
-      coachMessages: interviewReport.coachMessages,
-    });
-  } catch (error) {
-    console.error("Error generating coach reply:", error);
-    return res.status(502).json({
-      message:
-        "Failed to get a response from the interview coach. Please try again.",
-    });
-  }
-}
-
-/**
  * @description Controller to clear follow-up coach history for a report.
  */
 async function clearCoachHistoryController(req, res) {
@@ -690,6 +599,5 @@ module.exports = {
   evaluateAnswerController,
   updateRoadmapProgressController,
   streamCoachController,
-  askCoachController,
   clearCoachHistoryController,
 };

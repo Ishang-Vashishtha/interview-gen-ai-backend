@@ -80,18 +80,6 @@ interviewRouter.post(
 );
 
 /**
- * @route POST /api/interview/report/:interviewId/coach
- * @description Ask follow-up question to the grounded interview coach
- * @access Private
- */
-interviewRouter.post(
-  "/report/:interviewId/coach",
-  authMiddleware.authUser,
-  aiInteractiveRateLimiter,
-  interviewController.askCoachController,
-);
-
-/**
  * @route DELETE /api/interview/report/:interviewId/coach
  * @description Clear follow-up coach conversation history for a report
  * @access Private
