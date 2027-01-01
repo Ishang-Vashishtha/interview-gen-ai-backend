@@ -178,6 +178,10 @@ const interviewReportSchema = new mongoose.Schema(
       type: [coachMessageSchema],
       default: [],
     },
+    isSampleSeed: {
+      type: Boolean,
+      default: false,
+    },
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "users",

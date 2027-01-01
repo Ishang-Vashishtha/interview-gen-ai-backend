@@ -46,6 +46,17 @@ authRouter.post(
 authRouter.post("/login", authRateLimiter, authController.loginUserController);
 
 /**
+ * @route POST /api/auth/demo-login
+ * @description Sign in to restricted Demo Visitor account
+ * @access Public
+ */
+authRouter.post(
+  "/demo-login",
+  authRateLimiter,
+  authController.demoLoginController,
+);
+
+/**
  * @route GET /api/auth/logout
  * @description Logout the authenticated user and blacklist the JWT
  * @access Public

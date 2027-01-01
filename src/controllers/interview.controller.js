@@ -9,6 +9,11 @@ const {
 } = require("../services/ai.service");
 const interviewReportModel = require("../models/interviewReport.model");
 const {
+  resume: sampleResumeText,
+  jobDescription: sampleJobDescription,
+  selfDescription: sampleSelfDescription,
+} = require("../services/temp");
+const {
   MAX_JOB_DESCRIPTION_CHARS,
   MAX_SELF_DESCRIPTION_CHARS,
   MAX_RESUME_TEXT_CHARS,
@@ -176,16 +181,30 @@ async function deleteInterviewReportController(req, res) {
       });
     }
 
-    const deletedReport = await interviewReportModel.findOneAndDelete({
-      _id: interviewId,
-      user: req.user.id,
-    });
+    const existingReport = await interviewReportModel
+      .findOne({
+        _id: interviewId,
+        user: req.user.id,
+      })
+      .select("isSampleSeed");
 
-    if (!deletedReport) {
+    if (!existingReport) {
       return res.status(404).json({
         message: "Interview report not found.",
       });
     }
+
+    if (req.user?.isDemo && existingReport.isSampleSeed) {
+      return res.status(403).json({
+        message:
+          "The seeded sample report cannot be deleted in Demo Mode. You can delete custom reports you create.",
+      });
+    }
+
+    await interviewReportModel.deleteOne({
+      _id: interviewId,
+      user: req.user.id,
+    });
 
     return res.status(200).json({
       message: "Interview report and stored resume data deleted successfully.",
@@ -228,6 +247,13 @@ async function getAllInterviewReportsController(req, res) {
  */
 async function generateResumePdfController(req, res) {
   try {
+    if (req.user?.isDemo) {
+      return res.status(403).json({
+        message:
+          "PDF resume export is disabled in Demo Mode. Register a free account to download tailored PDFs.",
+      });
+    }
+
     const { interviewReportId } = req.params;
 
     if (!mongoose.isValidObjectId(interviewReportId)) {
@@ -590,6 +616,20 @@ async function clearCoachHistoryController(req, res) {
   }
 }
 
+/**
+ * @description Return sample JD and profile text from temp.js for Demo Mode / quick testing.
+ */
+function getSampleInputController(req, res) {
+  const combinedProfile = `${sampleResumeText.trim()}\n\n${sampleSelfDescription.trim()}`
+    .slice(0, MAX_SELF_DESCRIPTION_CHARS)
+    .trim();
+
+  return res.status(200).json({
+    jobDescription: sampleJobDescription.trim().slice(0, MAX_JOB_DESCRIPTION_CHARS),
+    selfDescription: combinedProfile,
+  });
+}
+
 module.exports = {
   generateInterviewReportController,
   getInterviewReportByIdController,
@@ -600,4 +640,5 @@ module.exports = {
   updateRoadmapProgressController,
   streamCoachController,
   clearCoachHistoryController,
+  getSampleInputController,
 };

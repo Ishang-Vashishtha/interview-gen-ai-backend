@@ -91,6 +91,17 @@ interviewRouter.delete(
 );
 
 /**
+ * @route GET /api/interview/sample-input
+ * @description Get sample JD and profile text for quick demo testing
+ * @access Private
+ */
+interviewRouter.get(
+  "/sample-input",
+  authMiddleware.authUser,
+  interviewController.getSampleInputController,
+);
+
+/**
  * @route GET /api/interview/
  * @description Get all interview reports of logged in user
  * @access Private

@@ -5,6 +5,10 @@ const jwt = require("jsonwebtoken");
 require("dotenv").config();
 const { redisClient } = require("../config/redis");
 const { sendRegistrationOtpEmail } = require("../services/email.service");
+const { ensureDemoSampleReport } = require("../services/demoSeed.service");
+
+const DEMO_USER_EMAIL = "demo@interviewmaster.local";
+const DEMO_USER_NAME = "Demo Visitor";
 
 const OTP_TTL_SECONDS = 10 * 60; // 10 minutes
 const OTP_RESEND_COOLDOWN_SECONDS = 60;
@@ -234,6 +238,7 @@ async function verifyOtpController(req, res) {
       {
         id: user._id,
         username: user.username,
+        isDemo: Boolean(user.isDemo),
       },
       process.env.JWT_SECRET,
       { expiresIn: "1d" },
@@ -247,6 +252,7 @@ async function verifyOtpController(req, res) {
         id: user._id,
         username: user.username,
         email: user.email,
+        isDemo: Boolean(user.isDemo),
       },
     });
   } catch (error) {
@@ -366,6 +372,7 @@ async function loginUserController(req, res) {
       {
         id: user._id,
         username: user.username,
+        isDemo: Boolean(user.isDemo),
       },
       process.env.JWT_SECRET,
       { expiresIn: "1d" },
@@ -379,6 +386,7 @@ async function loginUserController(req, res) {
         id: user._id,
         username: user.username,
         email: user.email,
+        isDemo: Boolean(user.isDemo),
       },
     });
   } catch (error) {
@@ -433,11 +441,69 @@ async function getMecontroller(req, res) {
     }
     return res.status(200).json({
       message: "User details fetched successfully",
-      user: { id: user._id, username: user.username, email: user.email },
+      user: {
+        id: user._id,
+        username: user.username,
+        email: user.email,
+        isDemo: Boolean(user.isDemo),
+      },
     });
   } catch (error) {
     console.error("Error in getMecontroller:", error);
     return res.status(500).json({ message: "Failed to fetch user details." });
+  }
+}
+
+/**
+ * @name demoLoginController
+ * @description Sign in to a restricted Demo Visitor account with a pre-seeded sample report
+ * @access Public
+ */
+async function demoLoginController(req, res) {
+  try {
+    let demoUser = await userModel.findOne({ email: DEMO_USER_EMAIL });
+
+    if (!demoUser) {
+      const randomPassword = crypto.randomBytes(24).toString("hex");
+      const passwordHash = await bcrypt.hash(randomPassword, 10);
+      demoUser = await userModel.create({
+        username: DEMO_USER_NAME,
+        email: DEMO_USER_EMAIL,
+        password: passwordHash,
+        isVerified: true,
+        isDemo: true,
+      });
+    } else if (!demoUser.isDemo) {
+      demoUser.isDemo = true;
+      await demoUser.save();
+    }
+
+    await ensureDemoSampleReport(demoUser._id);
+
+    const token = jwt.sign(
+      {
+        id: demoUser._id,
+        username: demoUser.username,
+        isDemo: true,
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: "1d" },
+    );
+
+    res.cookie("token", token, getCookieOptions());
+
+    return res.status(200).json({
+      message: "Signed in to Demo Mode.",
+      user: {
+        id: demoUser._id,
+        username: demoUser.username,
+        email: demoUser.email,
+        isDemo: true,
+      },
+    });
+  } catch (error) {
+    console.error("Error in demoLoginController:", error);
+    return res.status(500).json({ message: "Failed to start Demo Mode." });
   }
 }
 
@@ -446,6 +512,7 @@ module.exports = {
   verifyOtpController,
   resendOtpController,
   loginUserController,
+  demoLoginController,
   logoutUserController,
   getMecontroller,
 };
