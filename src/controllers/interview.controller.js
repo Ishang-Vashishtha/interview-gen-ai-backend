@@ -134,7 +134,7 @@ async function generateInterviewReportController(req, res) {
     console.error("Error generating interview report:", error);
     return res.status(502).json({
       message:
-        "Failed to generate interview report. The AI service may be busy—please try again.",
+        "Could not build your interview plan right now. Please try again in a moment.",
     });
   }
 }
@@ -349,7 +349,7 @@ async function generateTailoredResumeController(req, res) {
     console.error("Error generating tailored resume:", error);
     return res.status(502).json({
       message:
-        "Failed to generate tailored resume. The AI service may be busy—please try again.",
+        "Could not prepare your tailored resume right now. Please try again shortly.",
     });
   }
 }
@@ -423,7 +423,8 @@ async function generateResumePdfController(req, res) {
   } catch (error) {
     console.error("Error generating resume PDF:", error);
     return res.status(502).json({
-      message: "Failed to generate resume PDF. Please try again.",
+      message:
+        "Could not generate your PDF right now. Please try again shortly.",
     });
   }
 }
@@ -518,7 +519,7 @@ async function evaluateAnswerController(req, res) {
     console.error("Error evaluating candidate answer:", error);
     return res.status(502).json({
       message:
-        "Failed to evaluate your answer. The AI service may be busy—please try again.",
+        "Could not evaluate your answer right now. Please try again shortly.",
     });
   }
 }
@@ -706,13 +707,13 @@ async function streamCoachController(req, res) {
     if (res.headersSent) {
       sendSseEvent("error", {
         message:
-          "Failed to stream coach reply. The AI service may be busy—please try again.",
+          "Interview Coach could not respond right now. Please try again in a moment.",
       });
       return res.end();
     }
     return res.status(502).json({
       message:
-        "Failed to get a response from the interview coach. Please try again.",
+        "Interview Coach could not respond right now. Please try again in a moment.",
     });
   }
 }
