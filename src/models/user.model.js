@@ -23,7 +23,13 @@ const userSchema = new mongoose.Schema({
     type: Boolean,
     default: false,
   },
+  demoExpiresAt: {
+    type: Date,
+    default: undefined,
+  },
 });
+
+userSchema.index({ demoExpiresAt: 1 }, { expireAfterSeconds: 0, sparse: true });
 
 const userModel = mongoose.model("users", userSchema);
 

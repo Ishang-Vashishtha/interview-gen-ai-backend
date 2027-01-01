@@ -233,7 +233,9 @@ const DEMO_SAMPLE_REPORT = {
   ],
 };
 
-async function ensureDemoSampleReport(demoUserId) {
+const DEMO_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+
+async function ensureDemoSampleReport(demoUserId, demoExpiresAt = null) {
   const existing = await interviewReportModel.findOne({
     user: demoUserId,
     isSampleSeed: true,
@@ -246,7 +248,8 @@ async function ensureDemoSampleReport(demoUserId) {
   return interviewReportModel.create({
     ...DEMO_SAMPLE_REPORT,
     user: demoUserId,
+    ...(demoExpiresAt ? { demoExpiresAt } : {}),
   });
 }
 
-module.exports = { ensureDemoSampleReport };
+module.exports = { ensureDemoSampleReport, DEMO_SESSION_TTL_MS };

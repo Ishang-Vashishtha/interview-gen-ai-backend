@@ -5,9 +5,11 @@ const jwt = require("jsonwebtoken");
 require("dotenv").config();
 const { redisClient } = require("../config/redis");
 const { sendRegistrationOtpEmail } = require("../services/email.service");
-const { ensureDemoSampleReport } = require("../services/demoSeed.service");
+const {
+  ensureDemoSampleReport,
+  DEMO_SESSION_TTL_MS,
+} = require("../services/demoSeed.service");
 
-const DEMO_USER_EMAIL = "demo@interviewmaster.local";
 const DEMO_USER_NAME = "Demo Visitor";
 
 const OTP_TTL_SECONDS = 10 * 60; // 10 minutes
@@ -443,7 +445,7 @@ async function getMecontroller(req, res) {
       message: "User details fetched successfully",
       user: {
         id: user._id,
-        username: user.username,
+        username: user.isDemo ? DEMO_USER_NAME : user.username,
         email: user.email,
         isDemo: Boolean(user.isDemo),
       },
@@ -456,34 +458,31 @@ async function getMecontroller(req, res) {
 
 /**
  * @name demoLoginController
- * @description Sign in to a restricted Demo Visitor account with a pre-seeded sample report
+ * @description Create an isolated ephemeral Demo Visitor account (auto-expires after 24h) with its own pre-seeded sample report
  * @access Public
  */
 async function demoLoginController(req, res) {
   try {
-    let demoUser = await userModel.findOne({ email: DEMO_USER_EMAIL });
+    const sessionKey = crypto.randomBytes(8).toString("hex");
+    const randomPassword = crypto.randomBytes(24).toString("hex");
+    const passwordHash = await bcrypt.hash(randomPassword, 10);
+    const demoExpiresAt = new Date(Date.now() + DEMO_SESSION_TTL_MS);
 
-    if (!demoUser) {
-      const randomPassword = crypto.randomBytes(24).toString("hex");
-      const passwordHash = await bcrypt.hash(randomPassword, 10);
-      demoUser = await userModel.create({
-        username: DEMO_USER_NAME,
-        email: DEMO_USER_EMAIL,
-        password: passwordHash,
-        isVerified: true,
-        isDemo: true,
-      });
-    } else if (!demoUser.isDemo) {
-      demoUser.isDemo = true;
-      await demoUser.save();
-    }
+    const demoUser = await userModel.create({
+      username: `demo_${sessionKey}`,
+      email: `demo+${sessionKey}@interviewmaster.local`,
+      password: passwordHash,
+      isVerified: true,
+      isDemo: true,
+      demoExpiresAt,
+    });
 
-    await ensureDemoSampleReport(demoUser._id);
+    await ensureDemoSampleReport(demoUser._id, demoExpiresAt);
 
     const token = jwt.sign(
       {
         id: demoUser._id,
-        username: demoUser.username,
+        username: DEMO_USER_NAME,
         isDemo: true,
       },
       process.env.JWT_SECRET,
@@ -496,7 +495,7 @@ async function demoLoginController(req, res) {
       message: "Signed in to Demo Mode.",
       user: {
         id: demoUser._id,
-        username: demoUser.username,
+        username: DEMO_USER_NAME,
         email: demoUser.email,
         isDemo: true,
       },

@@ -30,6 +30,7 @@ const {
   checkReportGenerationRateLimit,
   checkCachedResumeRateLimit,
 } = require("../middlewares/rateLimit.middleware");
+const { DEMO_SESSION_TTL_MS } = require("../services/demoSeed.service");
 
 /**
  * @description Controller to generate interview report based on user self description, resume and job description.
@@ -124,6 +125,9 @@ async function generateInterviewReportController(req, res) {
       selfDescription,
       jobDescription,
       ...interviewReportByAI,
+      ...(req.user?.isDemo
+        ? { demoExpiresAt: new Date(Date.now() + DEMO_SESSION_TTL_MS) }
+        : {}),
     });
 
     return res.status(201).json({

@@ -233,6 +233,10 @@ const interviewReportSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    demoExpiresAt: {
+      type: Date,
+      default: undefined,
+    },
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "users",
@@ -244,6 +248,11 @@ const interviewReportSchema = new mongoose.Schema(
     },
   },
   { timestamps: true },
+);
+
+interviewReportSchema.index(
+  { demoExpiresAt: 1 },
+  { expireAfterSeconds: 0, sparse: true },
 );
 
 const interviewReportModel = mongoose.model(
