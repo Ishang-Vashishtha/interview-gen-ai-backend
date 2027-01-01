@@ -136,10 +136,7 @@ async function generateInterviewReportController(req, res) {
     });
   } catch (error) {
     console.error("Error generating interview report:", error);
-    const errPayload = getAiErrorPayload(
-      error,
-      "Report generation failed. Try again.",
-    );
+    const errPayload = getAiErrorPayload(error);
     return res.status(errPayload.status).json({
       message: errPayload.message,
     });
@@ -256,7 +253,10 @@ async function getAllInterviewReportsController(req, res) {
   }
 }
 
-function getAiErrorPayload(error, fallbackMessage) {
+function getAiErrorPayload(
+  error,
+  fallbackMessage = "Could not complete AI request. Try again.",
+) {
   const raw = [
     error?.message,
     typeof error?.details === "string"
@@ -286,7 +286,7 @@ function getAiErrorPayload(error, fallbackMessage) {
   ) {
     return {
       status: status === 503 ? 503 : 429,
-      message: "Coach is busy.",
+      message: "High traffic right now. Try again in a moment.",
     };
   }
 
@@ -298,7 +298,7 @@ function getAiErrorPayload(error, fallbackMessage) {
   ) {
     return {
       status: 429,
-      message: "Coach is resting now, try again.",
+      message: "Daily AI capacity reached. Please try again later.",
     };
   }
 
@@ -403,10 +403,7 @@ async function generateTailoredResumeController(req, res) {
     });
   } catch (error) {
     console.error("Error generating tailored resume:", error);
-    const errPayload = getAiErrorPayload(
-      error,
-      "Resume generation failed. Try again.",
-    );
+    const errPayload = getAiErrorPayload(error);
     return res.status(errPayload.status).json({
       message: errPayload.message,
     });
@@ -481,10 +478,7 @@ async function generateResumePdfController(req, res) {
     return res.send(pdfBuffer);
   } catch (error) {
     console.error("Error generating resume PDF:", error);
-    const errPayload = getAiErrorPayload(
-      error,
-      "PDF generation failed. Try again.",
-    );
+    const errPayload = getAiErrorPayload(error);
     return res.status(errPayload.status).json({
       message: errPayload.message,
     });
@@ -505,11 +499,11 @@ async function evaluateAnswerController(req, res) {
     if (questionType !== "technical" && questionType !== "behavioral") {
       return res
         .status(400)
-        .json({ message: "questionType must be 'technical' or 'behavioral'." });
+        .json({ message: "Question type must be 'technical' or 'behavioral'." });
     }
 
     if (!Number.isInteger(questionIndex) || questionIndex < 0) {
-      return res.status(400).json({ message: "Invalid questionIndex." });
+      return res.status(400).json({ message: "Invalid question index." });
     }
 
     const { text: userAnswer, error: answerError } = sanitizeWithLimit(
@@ -579,10 +573,7 @@ async function evaluateAnswerController(req, res) {
     });
   } catch (error) {
     console.error("Error evaluating candidate answer:", error);
-    const errPayload = getAiErrorPayload(
-      error,
-      "Answer evaluation failed. Try again.",
-    );
+    const errPayload = getAiErrorPayload(error);
     return res.status(errPayload.status).json({
       message: errPayload.message,
     });
@@ -603,12 +594,12 @@ async function updateRoadmapProgressController(req, res) {
     if (!Number.isInteger(day) || !Number.isInteger(taskIndex) || taskIndex < 0) {
       return res
         .status(400)
-        .json({ message: "Valid integer day and taskIndex are required." });
+        .json({ message: "Valid day and task index are required." });
     }
     if (typeof completed !== "boolean") {
       return res
         .status(400)
-        .json({ message: "completed must be a boolean." });
+        .json({ message: "Completed must be a boolean." });
     }
 
     const interviewReport = await interviewReportModel
@@ -769,10 +760,7 @@ async function streamCoachController(req, res) {
     return res.end();
   } catch (error) {
     console.error("Error streaming coach reply:", error);
-    const errPayload = getAiErrorPayload(
-      error,
-      "Coach unavailable. Try again.",
-    );
+    const errPayload = getAiErrorPayload(error);
     if (res.headersSent) {
       sendSseEvent("error", {
         message: errPayload.message,
