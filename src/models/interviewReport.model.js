@@ -1,5 +1,29 @@
 const mongoose = require("mongoose");
 
+const answerEvaluationSchema = new mongoose.Schema(
+  {
+    score: {
+      type: Number,
+      min: 1,
+      max: 10,
+    },
+    strengths: [
+      {
+        type: String,
+      },
+    ],
+    missingPoints: [
+      {
+        type: String,
+      },
+    ],
+    evaluatedAt: {
+      type: Date,
+    },
+  },
+  { _id: false },
+);
+
 const questionSchema = new mongoose.Schema(
   {
     question: {
@@ -14,6 +38,13 @@ const questionSchema = new mongoose.Schema(
       type: String,
       required: [true, "Answer is required"],
     },
+    originalAnswer: {
+      type: String,
+    },
+    userAnswer: {
+      type: String,
+    },
+    evaluation: answerEvaluationSchema,
     mappedToType: {
       type: String,
       enum: ["gap", "resume_claim", "jd_requirement"],
@@ -85,6 +116,32 @@ const preparationPlanSchema = new mongoose.Schema(
         required: [true, "Task is required"],
       },
     ],
+    completedTasks: {
+      type: [Number],
+      default: [],
+    },
+  },
+  { _id: false },
+);
+
+const coachMessageSchema = new mongoose.Schema(
+  {
+    role: {
+      type: String,
+      enum: ["user", "assistant"],
+      required: true,
+    },
+    content: {
+      type: String,
+      required: true,
+    },
+    contextLabel: {
+      type: String,
+    },
+    createdAt: {
+      type: Date,
+      default: Date.now,
+    },
   },
   { _id: false },
 );
@@ -117,6 +174,10 @@ const interviewReportSchema = new mongoose.Schema(
     behavioralQuestions: [questionSchema],
     skillGaps: [skillGapsSchema],
     preparationPlan: [preparationPlanSchema],
+    coachMessages: {
+      type: [coachMessageSchema],
+      default: [],
+    },
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "users",

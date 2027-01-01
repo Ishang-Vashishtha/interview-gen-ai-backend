@@ -40,6 +40,50 @@ interviewRouter.delete(
 );
 
 /**
+ * @route POST /api/interview/report/:interviewId/evaluate-answer
+ * @description Evaluate candidate's practice answer for a specific question and update the tailored model answer
+ * @access Private
+ */
+interviewRouter.post(
+  "/report/:interviewId/evaluate-answer",
+  authMiddleware.authUser,
+  interviewController.evaluateAnswerController,
+);
+
+/**
+ * @route PATCH /api/interview/report/:interviewId/roadmap-progress
+ * @description Toggle task completion in the 7-day preparation roadmap
+ * @access Private
+ */
+interviewRouter.patch(
+  "/report/:interviewId/roadmap-progress",
+  authMiddleware.authUser,
+  interviewController.updateRoadmapProgressController,
+);
+
+/**
+ * @route POST /api/interview/report/:interviewId/coach
+ * @description Ask follow-up question to the grounded interview coach
+ * @access Private
+ */
+interviewRouter.post(
+  "/report/:interviewId/coach",
+  authMiddleware.authUser,
+  interviewController.askCoachController,
+);
+
+/**
+ * @route DELETE /api/interview/report/:interviewId/coach
+ * @description Clear follow-up coach conversation history for a report
+ * @access Private
+ */
+interviewRouter.delete(
+  "/report/:interviewId/coach",
+  authMiddleware.authUser,
+  interviewController.clearCoachHistoryController,
+);
+
+/**
  * @route GET /api/interview/
  * @description Get all interview reports of logged in user
  * @access Private

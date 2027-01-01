@@ -3,6 +3,8 @@ const pdfParse = require("pdf-parse");
 const {
   generateInterviewReport,
   generateResumePdf,
+  evaluateCandidateAnswer,
+  generateCoachReply,
 } = require("../services/ai.service");
 const interviewReportModel = require("../models/interviewReport.model");
 const {
@@ -10,6 +12,8 @@ const {
   MAX_SELF_DESCRIPTION_CHARS,
   MAX_RESUME_TEXT_CHARS,
   MAX_RESUME_PAGES,
+  MAX_USER_ANSWER_CHARS,
+  MAX_COACH_MESSAGE_CHARS,
   sanitizeText,
   sanitizeWithLimit,
 } = require("../utils/textSanitizer");
@@ -264,10 +268,294 @@ async function generateResumePdfController(req, res) {
   }
 }
 
+/**
+ * @description Controller to evaluate a user's practice answer and update the question's tailored model answer.
+ */
+async function evaluateAnswerController(req, res) {
+  try {
+    const { interviewId } = req.params;
+    if (!mongoose.isValidObjectId(interviewId)) {
+      return res.status(400).json({ message: "Invalid interview report ID." });
+    }
+
+    const { questionType, questionIndex } = req.body;
+    if (questionType !== "technical" && questionType !== "behavioral") {
+      return res
+        .status(400)
+        .json({ message: "questionType must be 'technical' or 'behavioral'." });
+    }
+
+    if (!Number.isInteger(questionIndex) || questionIndex < 0) {
+      return res.status(400).json({ message: "Invalid questionIndex." });
+    }
+
+    const { text: userAnswer, error: answerError } = sanitizeWithLimit(
+      req.body.userAnswer,
+      MAX_USER_ANSWER_CHARS,
+      "Your answer",
+    );
+    if (answerError) {
+      return res.status(400).json({ message: answerError });
+    }
+    if (!userAnswer) {
+      return res
+        .status(400)
+        .json({ message: "Please write an answer before evaluating." });
+    }
+
+    const interviewReport = await interviewReportModel.findOne({
+      _id: interviewId,
+      user: req.user.id,
+    });
+
+    if (!interviewReport) {
+      return res.status(404).json({ message: "Interview report not found." });
+    }
+
+    const listKey =
+      questionType === "technical"
+        ? "technicalQuestions"
+        : "behavioralQuestions";
+    const questionItem = interviewReport[listKey]?.[questionIndex];
+
+    if (!questionItem) {
+      return res.status(404).json({ message: "Question not found." });
+    }
+
+    const baselineAnswer = questionItem.originalAnswer || questionItem.answer;
+
+    const evaluation = await evaluateCandidateAnswer({
+      resume: interviewReport.resume,
+      selfDescription: interviewReport.selfDescription,
+      jobDescription: interviewReport.jobDescription,
+      question: questionItem.question,
+      intention: questionItem.intention,
+      baselineAnswer,
+      userAnswer,
+    });
+
+    if (!questionItem.originalAnswer) {
+      questionItem.originalAnswer = questionItem.answer;
+    }
+    questionItem.userAnswer = userAnswer;
+    questionItem.answer = evaluation.improvedAnswer;
+    questionItem.evaluation = {
+      score: evaluation.score,
+      strengths: evaluation.strengths,
+      missingPoints: evaluation.missingPoints,
+      evaluatedAt: new Date(),
+    };
+
+    await interviewReport.save();
+
+    return res.status(200).json({
+      message: "Answer evaluated and model answer updated.",
+      questionType,
+      questionIndex,
+      updatedQuestion: questionItem,
+    });
+  } catch (error) {
+    console.error("Error evaluating candidate answer:", error);
+    return res.status(502).json({
+      message:
+        "Failed to evaluate your answer. The AI service may be busy—please try again.",
+    });
+  }
+}
+
+/**
+ * @description Controller to toggle completion status for a roadmap task.
+ */
+async function updateRoadmapProgressController(req, res) {
+  try {
+    const { interviewId } = req.params;
+    if (!mongoose.isValidObjectId(interviewId)) {
+      return res.status(400).json({ message: "Invalid interview report ID." });
+    }
+
+    const { day, taskIndex, completed } = req.body;
+    if (!Number.isInteger(day) || !Number.isInteger(taskIndex) || taskIndex < 0) {
+      return res
+        .status(400)
+        .json({ message: "Valid integer day and taskIndex are required." });
+    }
+    if (typeof completed !== "boolean") {
+      return res
+        .status(400)
+        .json({ message: "completed must be a boolean." });
+    }
+
+    const interviewReport = await interviewReportModel.findOne({
+      _id: interviewId,
+      user: req.user.id,
+    });
+
+    if (!interviewReport) {
+      return res.status(404).json({ message: "Interview report not found." });
+    }
+
+    const dayEntry = (interviewReport.preparationPlan || []).find(
+      (item) => item.day === day,
+    );
+    if (!dayEntry) {
+      return res.status(404).json({ message: "Roadmap day not found." });
+    }
+    if (taskIndex >= (dayEntry.tasks || []).length) {
+      return res.status(400).json({ message: "Task index out of range." });
+    }
+
+    const completedSet = new Set(dayEntry.completedTasks || []);
+    if (completed) {
+      completedSet.add(taskIndex);
+    } else {
+      completedSet.delete(taskIndex);
+    }
+    dayEntry.completedTasks = Array.from(completedSet).sort((a, b) => a - b);
+
+    await interviewReport.save();
+
+    return res.status(200).json({
+      message: "Roadmap progress updated.",
+      preparationPlan: interviewReport.preparationPlan,
+    });
+  } catch (error) {
+    console.error("Error updating roadmap progress:", error);
+    return res
+      .status(500)
+      .json({ message: "Failed to update roadmap progress." });
+  }
+}
+
+/**
+ * @description Controller to handle follow-up coach questions with pinned or inferred context.
+ */
+async function askCoachController(req, res) {
+  try {
+    const { interviewId } = req.params;
+    if (!mongoose.isValidObjectId(interviewId)) {
+      return res.status(400).json({ message: "Invalid interview report ID." });
+    }
+
+    const { text: message, error: msgError } = sanitizeWithLimit(
+      req.body.message,
+      MAX_COACH_MESSAGE_CHARS,
+      "Coach message",
+    );
+    if (msgError) {
+      return res.status(400).json({ message: msgError });
+    }
+    if (!message) {
+      return res
+        .status(400)
+        .json({ message: "Please enter a question for the coach." });
+    }
+
+    const activeSection = ["technical", "behavioral", "roadmap"].includes(
+      req.body.activeSection,
+    )
+      ? req.body.activeSection
+      : "technical";
+
+    const rawPinned = req.body.pinnedItem;
+    const pinnedItem =
+      rawPinned &&
+      ["technical", "behavioral", "roadmap"].includes(rawPinned.type) &&
+      Number.isInteger(rawPinned.index) &&
+      rawPinned.index >= 0
+        ? { type: rawPinned.type, index: rawPinned.index }
+        : null;
+
+    const interviewReport = await interviewReportModel.findOne({
+      _id: interviewId,
+      user: req.user.id,
+    });
+
+    if (!interviewReport) {
+      return res.status(404).json({ message: "Interview report not found." });
+    }
+
+    const coachResult = await generateCoachReply({
+      report: interviewReport,
+      activeSection,
+      pinnedItem,
+      message,
+    });
+
+    const nextMessages = [
+      ...(interviewReport.coachMessages || []),
+      {
+        role: "user",
+        content: message,
+        contextLabel: coachResult.contextLabel,
+        createdAt: new Date(),
+      },
+      {
+        role: "assistant",
+        content: coachResult.reply,
+        contextLabel: coachResult.contextLabel,
+        createdAt: new Date(),
+      },
+    ].slice(-20);
+
+    interviewReport.coachMessages = nextMessages;
+    await interviewReport.save();
+
+    return res.status(200).json({
+      message: "Coach reply generated.",
+      reply: coachResult.reply,
+      suggestedPrompts: coachResult.suggestedPrompts,
+      contextLabel: coachResult.contextLabel,
+      coachMessages: interviewReport.coachMessages,
+    });
+  } catch (error) {
+    console.error("Error generating coach reply:", error);
+    return res.status(502).json({
+      message:
+        "Failed to get a response from the interview coach. Please try again.",
+    });
+  }
+}
+
+/**
+ * @description Controller to clear follow-up coach history for a report.
+ */
+async function clearCoachHistoryController(req, res) {
+  try {
+    const { interviewId } = req.params;
+    if (!mongoose.isValidObjectId(interviewId)) {
+      return res.status(400).json({ message: "Invalid interview report ID." });
+    }
+
+    const interviewReport = await interviewReportModel.findOneAndUpdate(
+      { _id: interviewId, user: req.user.id },
+      { $set: { coachMessages: [] } },
+      { new: true },
+    );
+
+    if (!interviewReport) {
+      return res.status(404).json({ message: "Interview report not found." });
+    }
+
+    return res.status(200).json({
+      message: "Coach conversation cleared.",
+      coachMessages: [],
+    });
+  } catch (error) {
+    console.error("Error clearing coach history:", error);
+    return res
+      .status(500)
+      .json({ message: "Failed to clear coach conversation." });
+  }
+}
+
 module.exports = {
   generateInterviewReportController,
   getInterviewReportByIdController,
   deleteInterviewReportController,
   getAllInterviewReportsController,
   generateResumePdfController,
+  evaluateAnswerController,
+  updateRoadmapProgressController,
+  askCoachController,
+  clearCoachHistoryController,
 };
