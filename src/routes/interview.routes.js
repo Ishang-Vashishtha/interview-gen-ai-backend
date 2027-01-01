@@ -113,6 +113,18 @@ interviewRouter.get(
 );
 
 /**
+ * @route POST /api/interview/report/:interviewId/tailored-resume
+ * @description Generate or return cached structured tailored resume and Jake's LaTeX code
+ * @access Private
+ */
+interviewRouter.post(
+  "/report/:interviewId/tailored-resume",
+  authMiddleware.authUser,
+  reportGenerationRateLimiter,
+  interviewController.generateTailoredResumeController,
+);
+
+/**
  * @route POST /api/interview/resume/pdf/:interviewReportId
  * @description Generate resume PDF on the basis of user self description, resume content, and job description
  * @access Private

@@ -146,6 +146,56 @@ const coachMessageSchema = new mongoose.Schema(
   { _id: false },
 );
 
+const tailoredResumeSchema = new mongoose.Schema(
+  {
+    header: {
+      fullName: { type: String, default: "" },
+      phone: { type: String, default: "" },
+      email: { type: String, default: "" },
+      linkedin: { type: String, default: "" },
+      github: { type: String, default: "" },
+      portfolio: { type: String, default: "" },
+    },
+    summary: { type: String, default: "" },
+    education: [
+      {
+        institution: String,
+        location: String,
+        degree: String,
+        dates: String,
+      },
+    ],
+    experience: [
+      {
+        title: String,
+        company: String,
+        location: String,
+        dates: String,
+        bullets: [String],
+      },
+    ],
+    projects: [
+      {
+        name: String,
+        techStack: String,
+        dates: String,
+        bullets: [String],
+      },
+    ],
+    skillGroups: [
+      {
+        category: String,
+        skills: [String],
+      },
+    ],
+    certifications: [String],
+    atsKeywordsMatched: [String],
+    improvementsMade: [String],
+    generatedAt: { type: Date },
+  },
+  { _id: false },
+);
+
 const interviewReportSchema = new mongoose.Schema(
   {
     jobDescription: {
@@ -178,6 +228,7 @@ const interviewReportSchema = new mongoose.Schema(
       type: [coachMessageSchema],
       default: [],
     },
+    tailoredResume: tailoredResumeSchema,
     isSampleSeed: {
       type: Boolean,
       default: false,

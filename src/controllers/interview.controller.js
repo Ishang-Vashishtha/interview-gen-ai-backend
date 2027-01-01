@@ -2,11 +2,13 @@ const mongoose = require("mongoose");
 const pdfParse = require("pdf-parse");
 const {
   generateInterviewReport,
+  generateTailoredResumeData,
   generateResumePdf,
   evaluateCandidateAnswer,
   generateCoachReplyStream,
   generateCoachSuggestions,
 } = require("../services/ai.service");
+const { buildJakeLatexCode } = require("../utils/resumeTemplate");
 const interviewReportModel = require("../models/interviewReport.model");
 const {
   resume: sampleResumeText,
@@ -227,7 +229,7 @@ async function getAllInterviewReportsController(req, res) {
       .find({ user: req.user.id })
       .sort({ createdAt: -1 })
       .select(
-        "-resume -selfDescription -jobDescription -__v -technicalQuestions -behavioralQuestions -skillGaps -preparationPlan -scoreBreakdown",
+        "-resume -selfDescription -jobDescription -__v -technicalQuestions -behavioralQuestions -skillGaps -preparationPlan -scoreBreakdown -tailoredResume -coachMessages",
       );
 
     return res.status(200).json({
@@ -238,6 +240,82 @@ async function getAllInterviewReportsController(req, res) {
     console.error("Error fetching all interview reports:", error);
     return res.status(500).json({
       message: "Failed to fetch interview reports.",
+    });
+  }
+}
+
+function hasCachedTailoredResume(tailoredResume) {
+  if (!tailoredResume) return false;
+  return Boolean(
+    tailoredResume.header?.fullName ||
+      tailoredResume.summary ||
+      tailoredResume.education?.length ||
+      tailoredResume.experience?.length ||
+      tailoredResume.projects?.length ||
+      tailoredResume.skillGroups?.length ||
+      tailoredResume.certifications?.length,
+  );
+}
+
+/**
+ * @description Controller to generate or return cached structured tailored resume + Jake's LaTeX code.
+ */
+async function generateTailoredResumeController(req, res) {
+  try {
+    if (req.user?.isDemo) {
+      return res.status(403).json({
+        message:
+          "Tailored Resume & PDF export require a free verified account.",
+      });
+    }
+
+    const { interviewId } = req.params;
+    if (!mongoose.isValidObjectId(interviewId)) {
+      return res.status(400).json({ message: "Invalid interview report ID." });
+    }
+
+    const interviewReport = await interviewReportModel.findOne({
+      _id: interviewId,
+      user: req.user.id,
+    });
+
+    if (!interviewReport) {
+      return res.status(404).json({ message: "Interview report not found." });
+    }
+
+    const regenerate = Boolean(req.body?.regenerate);
+    let tailoredResume = interviewReport.tailoredResume;
+
+    if (regenerate || !hasCachedTailoredResume(tailoredResume)) {
+      const generated = await generateTailoredResumeData({
+        resume: interviewReport.resume,
+        jobDescription: interviewReport.jobDescription,
+        selfDescription: interviewReport.selfDescription,
+      });
+
+      interviewReport.tailoredResume = {
+        ...generated,
+        generatedAt: new Date(),
+      };
+      await interviewReport.save();
+      tailoredResume = interviewReport.tailoredResume;
+    }
+
+    const plainData =
+      typeof tailoredResume.toObject === "function"
+        ? tailoredResume.toObject()
+        : tailoredResume;
+
+    return res.status(200).json({
+      message: "Tailored resume ready.",
+      tailoredResume: plainData,
+      latexCode: buildJakeLatexCode(plainData),
+    });
+  } catch (error) {
+    console.error("Error generating tailored resume:", error);
+    return res.status(502).json({
+      message:
+        "Failed to generate tailored resume. The AI service may be busy—please try again.",
     });
   }
 }
@@ -274,12 +352,27 @@ async function generateResumePdfController(req, res) {
     }
 
     const { resume, jobDescription, selfDescription } = interviewReport;
+    const isCached = hasCachedTailoredResume(interviewReport.tailoredResume);
+    const cachedPlain = isCached
+      ? typeof interviewReport.tailoredResume.toObject === "function"
+        ? interviewReport.tailoredResume.toObject()
+        : interviewReport.tailoredResume
+      : null;
 
-    const pdfBuffer = await generateResumePdf({
+    const { pdfBuffer, tailoredResume } = await generateResumePdf({
+      tailoredResume: cachedPlain,
       resume,
       jobDescription,
       selfDescription,
     });
+
+    if (!isCached && tailoredResume) {
+      interviewReport.tailoredResume = {
+        ...tailoredResume,
+        generatedAt: new Date(),
+      };
+      await interviewReport.save();
+    }
 
     res.set({
       "Content-Type": "application/pdf",
@@ -641,6 +734,7 @@ module.exports = {
   getInterviewReportByIdController,
   deleteInterviewReportController,
   getAllInterviewReportsController,
+  generateTailoredResumeController,
   generateResumePdfController,
   evaluateAnswerController,
   updateRoadmapProgressController,
