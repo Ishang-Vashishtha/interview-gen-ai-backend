@@ -617,9 +617,15 @@ async function clearCoachHistoryController(req, res) {
 }
 
 /**
- * @description Return sample JD and profile text from temp.js for Demo Mode / quick testing.
+ * @description Return sample JD and profile text from temp.js for Demo Mode only.
  */
 function getSampleInputController(req, res) {
+  if (!req.user?.isDemo) {
+    return res.status(403).json({
+      message: "Sample input loader is only available in Demo Mode.",
+    });
+  }
+
   const combinedProfile = `${sampleResumeText.trim()}\n\n${sampleSelfDescription.trim()}`
     .slice(0, MAX_SELF_DESCRIPTION_CHARS)
     .trim();
