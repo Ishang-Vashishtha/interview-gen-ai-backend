@@ -1,35 +1,66 @@
 const { Router } = require("express");
 const authController = require("../controllers/auth.controller");
-const authMiddleware=require("../middlewares/auth.middleware")
+const authMiddleware = require("../middlewares/auth.middleware");
+const { authRateLimiter } = require("../middlewares/rateLimit.middleware");
+
 const authRouter = Router();
 
 /**
  * @route POST /api/auth/register
- * @description Register new user
+ * @description Start user registration and email a 6-digit OTP
  * @access Public
  */
-authRouter.post("/register", authController.registerUserController);
+authRouter.post(
+  "/register",
+  authRateLimiter,
+  authController.registerUserController,
+);
+
+/**
+ * @route POST /api/auth/verify-otp
+ * @description Verify registration OTP, create user account, and issue JWT cookie
+ * @access Public
+ */
+authRouter.post(
+  "/verify-otp",
+  authRateLimiter,
+  authController.verifyOtpController,
+);
+
+/**
+ * @route POST /api/auth/resend-otp
+ * @description Resend registration OTP with 60s cooldown
+ * @access Public
+ */
+authRouter.post(
+  "/resend-otp",
+  authRateLimiter,
+  authController.resendOtpController,
+);
 
 /**
  * @route POST /api/auth/login
- * @description login user with email and password
+ * @description Login user with email and password
  * @access Public
  */
-authRouter.post("/login",authController.loginUserController)
+authRouter.post("/login", authRateLimiter, authController.loginUserController);
 
 /**
- * @route POST /api/auth/logout
+ * @route GET /api/auth/logout
  * @description Logout the authenticated user and blacklist the JWT
  * @access Public
  */
 authRouter.get("/logout", authController.logoutUserController);
 
-
 /**
- * @route GET /api/aut/get-me
- * @description get the current logged in user details
+ * @route GET /api/auth/get-me
+ * @description Get the current logged in user details
  * @access Private
  */
-authRouter.get("/get-me",authMiddleware.authUser,authController.getMecontroller)
+authRouter.get(
+  "/get-me",
+  authMiddleware.authUser,
+  authController.getMecontroller,
+);
 
 module.exports = authRouter;

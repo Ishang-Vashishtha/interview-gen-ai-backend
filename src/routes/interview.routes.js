@@ -2,6 +2,10 @@ const express = require("express");
 const authMiddleware = require("../middlewares/auth.middleware");
 const interviewController = require("../controllers/interview.controller");
 const upload = require("../middlewares/file.middleware");
+const {
+  reportGenerationRateLimiter,
+  aiInteractiveRateLimiter,
+} = require("../middlewares/rateLimit.middleware");
 
 const interviewRouter = express.Router();
 
@@ -13,6 +17,7 @@ const interviewRouter = express.Router();
 interviewRouter.post(
   "/",
   authMiddleware.authUser,
+  reportGenerationRateLimiter,
   upload.single("resume"),
   interviewController.generateInterviewReportController,
 );
@@ -47,6 +52,7 @@ interviewRouter.delete(
 interviewRouter.post(
   "/report/:interviewId/evaluate-answer",
   authMiddleware.authUser,
+  aiInteractiveRateLimiter,
   interviewController.evaluateAnswerController,
 );
 
@@ -69,6 +75,7 @@ interviewRouter.patch(
 interviewRouter.post(
   "/report/:interviewId/coach/stream",
   authMiddleware.authUser,
+  aiInteractiveRateLimiter,
   interviewController.streamCoachController,
 );
 
@@ -80,6 +87,7 @@ interviewRouter.post(
 interviewRouter.post(
   "/report/:interviewId/coach",
   authMiddleware.authUser,
+  aiInteractiveRateLimiter,
   interviewController.askCoachController,
 );
 
@@ -113,6 +121,7 @@ interviewRouter.get(
 interviewRouter.post(
   "/resume/pdf/:interviewReportId",
   authMiddleware.authUser,
+  reportGenerationRateLimiter,
   interviewController.generateResumePdfController,
 );
 

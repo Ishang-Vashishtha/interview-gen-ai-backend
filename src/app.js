@@ -5,6 +5,8 @@ const multer = require("multer");
 const app = express();
 require("dotenv").config();
 
+app.set("trust proxy", 1);
+
 const defaultOrigins = [
   "https://interview-gen-ai-frontend.vercel.app",
   "http://localhost:5173",
