@@ -3,6 +3,7 @@ const authMiddleware = require("../middlewares/auth.middleware");
 const interviewController = require("../controllers/interview.controller");
 const upload = require("../middlewares/file.middleware");
 const {
+  standardApiRateLimiter,
   reportGenerationRateLimiter,
   aiInteractiveRateLimiter,
 } = require("../middlewares/rateLimit.middleware");
@@ -30,6 +31,7 @@ interviewRouter.post(
 interviewRouter.get(
   "/report/:interviewId",
   authMiddleware.authUser,
+  standardApiRateLimiter,
   interviewController.getInterviewReportByIdController,
 );
 
@@ -41,6 +43,7 @@ interviewRouter.get(
 interviewRouter.delete(
   "/report/:interviewId",
   authMiddleware.authUser,
+  standardApiRateLimiter,
   interviewController.deleteInterviewReportController,
 );
 
@@ -64,6 +67,7 @@ interviewRouter.post(
 interviewRouter.patch(
   "/report/:interviewId/roadmap-progress",
   authMiddleware.authUser,
+  standardApiRateLimiter,
   interviewController.updateRoadmapProgressController,
 );
 
@@ -87,6 +91,7 @@ interviewRouter.post(
 interviewRouter.delete(
   "/report/:interviewId/coach",
   authMiddleware.authUser,
+  standardApiRateLimiter,
   interviewController.clearCoachHistoryController,
 );
 
@@ -98,6 +103,7 @@ interviewRouter.delete(
 interviewRouter.get(
   "/sample-input",
   authMiddleware.authUser,
+  standardApiRateLimiter,
   interviewController.getSampleInputController,
 );
 
@@ -109,6 +115,7 @@ interviewRouter.get(
 interviewRouter.get(
   "/",
   authMiddleware.authUser,
+  standardApiRateLimiter,
   interviewController.getAllInterviewReportsController,
 );
 

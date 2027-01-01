@@ -28,6 +28,7 @@ const {
 } = require("../utils/textSanitizer");
 const {
   checkReportGenerationRateLimit,
+  checkCachedResumeRateLimit,
 } = require("../middlewares/rateLimit.middleware");
 
 /**
@@ -327,6 +328,11 @@ async function generateTailoredResumeController(req, res) {
       };
       await interviewReport.save();
       tailoredResume = interviewReport.tailoredResume;
+    } else {
+      const allowed = await checkCachedResumeRateLimit(req, res);
+      if (!allowed) {
+        return undefined;
+      }
     }
 
     const plainData =
@@ -381,11 +387,11 @@ async function generateResumePdfController(req, res) {
 
     const { resume, jobDescription, selfDescription } = interviewReport;
     const isCached = hasCachedTailoredResume(interviewReport.tailoredResume);
-    if (!isCached) {
-      const allowed = await checkReportGenerationRateLimit(req, res);
-      if (!allowed) {
-        return undefined;
-      }
+    const allowed = isCached
+      ? await checkCachedResumeRateLimit(req, res)
+      : await checkReportGenerationRateLimit(req, res);
+    if (!allowed) {
+      return undefined;
     }
     const cachedPlain = isCached
       ? typeof interviewReport.tailoredResume.toObject === "function"

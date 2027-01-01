@@ -1,7 +1,10 @@
 const { Router } = require("express");
 const authController = require("../controllers/auth.controller");
 const authMiddleware = require("../middlewares/auth.middleware");
-const { authRateLimiter } = require("../middlewares/rateLimit.middleware");
+const {
+  authRateLimiter,
+  standardApiRateLimiter,
+} = require("../middlewares/rateLimit.middleware");
 
 const authRouter = Router();
 
@@ -61,7 +64,11 @@ authRouter.post(
  * @description Logout the authenticated user and blacklist the JWT
  * @access Public
  */
-authRouter.get("/logout", authController.logoutUserController);
+authRouter.get(
+  "/logout",
+  standardApiRateLimiter,
+  authController.logoutUserController,
+);
 
 /**
  * @route GET /api/auth/get-me
@@ -71,6 +78,7 @@ authRouter.get("/logout", authController.logoutUserController);
 authRouter.get(
   "/get-me",
   authMiddleware.authUser,
+  standardApiRateLimiter,
   authController.getMecontroller,
 );
 
