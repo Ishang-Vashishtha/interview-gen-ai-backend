@@ -164,9 +164,7 @@ async function evaluateTokenBucket(req, res, config) {
       res.setHeader("Retry-After", String(waitSec));
       const activeMessage = isDemo && demoMessage ? demoMessage : message;
       res.status(429).json({
-        message:
-          activeMessage ||
-          `Rate limit reached. Next token available in ${waitSec}s.`,
+        message: activeMessage || "Token limit exhausted. Try again later.",
         retryAfterSeconds: waitSec,
       });
       return false;
@@ -194,7 +192,7 @@ const standardApiRateLimiter = createTokenBucketMiddleware({
   refillPerSecond: 1,
   keyGenerator: (req) => req.user?.id || req.ip || "unknown",
   demoKeyGenerator: (req) => req.ip || "unknown",
-  message: "Too many requests. Please wait a second and try again.",
+  message: "Too many requests. Try again shortly.",
 });
 
 // Auth endpoints: 10-token bucket refilling at 1 token/minute
@@ -203,8 +201,7 @@ const authRateLimiter = createTokenBucketMiddleware({
   capacity: 10,
   refillPerSecond: 1 / 60,
   keyGenerator: (req) => req.ip || "unknown",
-  message:
-    "Too many authentication attempts. Please wait a minute and try again.",
+  message: "Too many login attempts. Try again in a minute.",
 });
 
 // Cached tailored resume preview & cached PDF downloads: 15-token bucket, 1 token every 4 seconds
@@ -214,8 +211,7 @@ const cachedResumeConfig = {
   refillPerSecond: 0.25,
   keyGenerator: (req) => req.user?.id || req.ip || "unknown",
   demoKeyGenerator: (req) => req.ip || "unknown",
-  message:
-    "Too many cached resume requests. Please wait a few seconds and try again.",
+  message: "Too many requests. Try again shortly.",
 };
 
 async function checkCachedResumeRateLimit(req, res) {
@@ -231,10 +227,8 @@ const reportGenerationConfig = {
   demoRefillPerSecond: 1 / 1800,
   keyGenerator: (req) => req.user?.id || req.ip || "unknown",
   demoKeyGenerator: (req) => req.ip || "unknown",
-  message:
-    "AI generation bucket empty. Tokens refill automatically over time—please try again in a few minutes.",
-  demoMessage:
-    "Demo Mode AI generation limit reached. Register a free account for higher limits!",
+  message: "AI generation limit exhausted. Try again later.",
+  demoMessage: "Demo AI limit reached. Sign up for more.",
 };
 
 const reportGenerationRateLimiter = createTokenBucketMiddleware(
@@ -254,10 +248,8 @@ const aiInteractiveRateLimiter = createTokenBucketMiddleware({
   demoRefillPerSecond: 1 / 120,
   keyGenerator: (req) => req.user?.id || req.ip || "unknown",
   demoKeyGenerator: (req) => req.ip || "unknown",
-  message:
-    "AI practice/coach bucket empty. Next token refills shortly—please wait a moment.",
-  demoMessage:
-    "Demo Mode AI practice limit reached. Register a free account for higher limits!",
+  message: "AI token limit exhausted. Try again shortly.",
+  demoMessage: "Demo AI limit reached. Sign up for more.",
 });
 
 module.exports = {

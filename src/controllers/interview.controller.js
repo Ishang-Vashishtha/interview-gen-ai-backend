@@ -132,9 +132,12 @@ async function generateInterviewReportController(req, res) {
     });
   } catch (error) {
     console.error("Error generating interview report:", error);
-    return res.status(502).json({
-      message:
-        "Could not build your interview plan right now. Please try again in a moment.",
+    const errPayload = getAiErrorPayload(
+      error,
+      "Report generation failed. Try again.",
+    );
+    return res.status(errPayload.status).json({
+      message: errPayload.message,
     });
   }
 }
@@ -249,6 +252,21 @@ async function getAllInterviewReportsController(req, res) {
   }
 }
 
+function getAiErrorPayload(error, fallbackMessage) {
+  const raw = String(error?.message || "");
+  const status = error?.status || error?.statusCode;
+  if (
+    status === 429 ||
+    /429|quota|RESOURCE_EXHAUSTED|rate.?limit/i.test(raw)
+  ) {
+    return {
+      status: 429,
+      message: "AI token limit exhausted. Try again later.",
+    };
+  }
+  return { status: 502, message: fallbackMessage };
+}
+
 function hasCachedTailoredResume(tailoredResume) {
   if (!tailoredResume) return false;
   return Boolean(
@@ -347,9 +365,12 @@ async function generateTailoredResumeController(req, res) {
     });
   } catch (error) {
     console.error("Error generating tailored resume:", error);
-    return res.status(502).json({
-      message:
-        "Could not prepare your tailored resume right now. Please try again shortly.",
+    const errPayload = getAiErrorPayload(
+      error,
+      "Resume generation failed. Try again.",
+    );
+    return res.status(errPayload.status).json({
+      message: errPayload.message,
     });
   }
 }
@@ -422,9 +443,12 @@ async function generateResumePdfController(req, res) {
     return res.send(pdfBuffer);
   } catch (error) {
     console.error("Error generating resume PDF:", error);
-    return res.status(502).json({
-      message:
-        "Could not generate your PDF right now. Please try again shortly.",
+    const errPayload = getAiErrorPayload(
+      error,
+      "PDF generation failed. Try again.",
+    );
+    return res.status(errPayload.status).json({
+      message: errPayload.message,
     });
   }
 }
@@ -517,9 +541,12 @@ async function evaluateAnswerController(req, res) {
     });
   } catch (error) {
     console.error("Error evaluating candidate answer:", error);
-    return res.status(502).json({
-      message:
-        "Could not evaluate your answer right now. Please try again shortly.",
+    const errPayload = getAiErrorPayload(
+      error,
+      "Answer evaluation failed. Try again.",
+    );
+    return res.status(errPayload.status).json({
+      message: errPayload.message,
     });
   }
 }
@@ -704,16 +731,18 @@ async function streamCoachController(req, res) {
     return res.end();
   } catch (error) {
     console.error("Error streaming coach reply:", error);
+    const errPayload = getAiErrorPayload(
+      error,
+      "Coach unavailable. Try again.",
+    );
     if (res.headersSent) {
       sendSseEvent("error", {
-        message:
-          "Interview Coach could not respond right now. Please try again in a moment.",
+        message: errPayload.message,
       });
       return res.end();
     }
-    return res.status(502).json({
-      message:
-        "Interview Coach could not respond right now. Please try again in a moment.",
+    return res.status(errPayload.status).json({
+      message: errPayload.message,
     });
   }
 }
