@@ -257,17 +257,51 @@ async function getAllInterviewReportsController(req, res) {
 }
 
 function getAiErrorPayload(error, fallbackMessage) {
-  const raw = String(error?.message || "");
-  const status = error?.status || error?.statusCode;
+  const raw = [
+    error?.message,
+    typeof error?.details === "string"
+      ? error.details
+      : error?.details
+        ? JSON.stringify(error.details)
+        : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const status = Number(error?.status || error?.statusCode || 0);
+
+  const isPerMinuteQuota =
+    /PerMinute|RequestsPerMinute|TokensPerMinute|RPM|TPM/i.test(raw) &&
+    !/PerDay|RequestsPerDay|RPD/i.test(raw);
+  const retryMatch =
+    raw.match(/retryDelay["']?\s*[:=]\s*["']?(\d+)s/i) ||
+    raw.match(/retry in\s+(\d+(?:\.\d+)?)s/i);
+  const retrySeconds = retryMatch ? Number(retryMatch[1]) : null;
+  const isShortCooldown =
+    isPerMinuteQuota || (retrySeconds !== null && retrySeconds <= 120);
+
+  if (
+    status === 503 ||
+    /UNAVAILABLE|overloaded|high demand|model is overloaded/i.test(raw) ||
+    isShortCooldown
+  ) {
+    return {
+      status: status === 503 ? 503 : 429,
+      message: "Coach is busy.",
+    };
+  }
+
   if (
     status === 429 ||
-    /429|quota|RESOURCE_EXHAUSTED|rate.?limit/i.test(raw)
+    /429|quota|RESOURCE_EXHAUSTED|PerDay|RequestsPerDay|RPD|rate.?limit/i.test(
+      raw,
+    )
   ) {
     return {
       status: 429,
-      message: "AI token limit exhausted. Try again later.",
+      message: "Coach is resting now, try again.",
     };
   }
+
   return { status: 502, message: fallbackMessage };
 }
 
