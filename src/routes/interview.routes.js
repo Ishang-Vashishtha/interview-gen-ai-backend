@@ -120,7 +120,6 @@ interviewRouter.get(
 interviewRouter.post(
   "/report/:interviewId/tailored-resume",
   authMiddleware.authUser,
-  reportGenerationRateLimiter,
   interviewController.generateTailoredResumeController,
 );
 
@@ -132,7 +131,6 @@ interviewRouter.post(
 interviewRouter.post(
   "/resume/pdf/:interviewReportId",
   authMiddleware.authUser,
-  reportGenerationRateLimiter,
   interviewController.generateResumePdfController,
 );
 

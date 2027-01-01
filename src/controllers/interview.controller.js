@@ -22,9 +22,13 @@ const {
   MAX_RESUME_PAGES,
   MAX_USER_ANSWER_CHARS,
   MAX_COACH_MESSAGE_CHARS,
+  MAX_RESUME_REVISION_CHARS,
   sanitizeText,
   sanitizeWithLimit,
 } = require("../utils/textSanitizer");
+const {
+  checkReportGenerationRateLimit,
+} = require("../middlewares/rateLimit.middleware");
 
 /**
  * @description Controller to generate interview report based on user self description, resume and job description.
@@ -284,13 +288,37 @@ async function generateTailoredResumeController(req, res) {
     }
 
     const regenerate = Boolean(req.body?.regenerate);
-    let tailoredResume = interviewReport.tailoredResume;
+    const { text: changeInstructions, error: revisionError } =
+      sanitizeWithLimit(
+        req.body?.changeInstructions,
+        MAX_RESUME_REVISION_CHARS,
+        "Change instructions",
+      );
+    if (revisionError) {
+      return res.status(400).json({ message: revisionError });
+    }
 
-    if (regenerate || !hasCachedTailoredResume(tailoredResume)) {
+    let tailoredResume = interviewReport.tailoredResume;
+    const isCached = hasCachedTailoredResume(tailoredResume);
+
+    if (regenerate || !isCached) {
+      const allowed = await checkReportGenerationRateLimit(req, res);
+      if (!allowed) {
+        return undefined;
+      }
+
+      const currentPlain = isCached
+        ? typeof tailoredResume.toObject === "function"
+          ? tailoredResume.toObject()
+          : tailoredResume
+        : null;
+
       const generated = await generateTailoredResumeData({
         resume: interviewReport.resume,
         jobDescription: interviewReport.jobDescription,
         selfDescription: interviewReport.selfDescription,
+        currentTailoredResume: currentPlain,
+        changeInstructions: regenerate ? changeInstructions : "",
       });
 
       interviewReport.tailoredResume = {
@@ -353,6 +381,12 @@ async function generateResumePdfController(req, res) {
 
     const { resume, jobDescription, selfDescription } = interviewReport;
     const isCached = hasCachedTailoredResume(interviewReport.tailoredResume);
+    if (!isCached) {
+      const allowed = await checkReportGenerationRateLimit(req, res);
+      if (!allowed) {
+        return undefined;
+      }
+    }
     const cachedPlain = isCached
       ? typeof interviewReport.tailoredResume.toObject === "function"
         ? interviewReport.tailoredResume.toObject()
