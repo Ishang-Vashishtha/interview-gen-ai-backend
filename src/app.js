@@ -5,23 +5,37 @@ const multer = require("multer");
 const app = express();
 require("dotenv").config();
 
-const allowedOrigins = (
-  process.env.CLIENT_URL ||
-  "https://interview-gen-ai-frontend.vercel.app,http://localhost:5173,http://127.0.0.1:5173"
-)
+const defaultOrigins = [
+  "https://interview-gen-ai-frontend.vercel.app",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+];
+
+const envOrigins = (process.env.CLIENT_URL || "")
   .split(",")
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
   .filter(Boolean);
+
+const allowedOrigins = new Set([...defaultOrigins, ...envOrigins]);
+const vercelPreviewPattern =
+  /^https:\/\/interview-gen-ai-frontend(?:-[a-z0-9-]+)?\.vercel\.app$/i;
 
 app.use(express.json());
 app.use(cookieParser());
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
+      if (!origin) {
         return callback(null, true);
       }
-      return callback(new Error("Not allowed by CORS"));
+      const normalizedOrigin = origin.replace(/\/+$/, "");
+      if (
+        allowedOrigins.has(normalizedOrigin) ||
+        vercelPreviewPattern.test(normalizedOrigin)
+      ) {
+        return callback(null, true);
+      }
+      return callback(null, false);
     },
     credentials: true,
   }),
