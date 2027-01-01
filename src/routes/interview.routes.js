@@ -62,6 +62,17 @@ interviewRouter.patch(
 );
 
 /**
+ * @route POST /api/interview/report/:interviewId/coach/stream
+ * @description Stream follow-up coach reply via Server-Sent Events (SSE)
+ * @access Private
+ */
+interviewRouter.post(
+  "/report/:interviewId/coach/stream",
+  authMiddleware.authUser,
+  interviewController.streamCoachController,
+);
+
+/**
  * @route POST /api/interview/report/:interviewId/coach
  * @description Ask follow-up question to the grounded interview coach
  * @access Private

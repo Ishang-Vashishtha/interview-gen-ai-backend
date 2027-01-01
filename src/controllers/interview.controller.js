@@ -5,6 +5,8 @@ const {
   generateResumePdf,
   evaluateCandidateAnswer,
   generateCoachReply,
+  generateCoachReplyStream,
+  generateCoachSuggestions,
 } = require("../services/ai.service");
 const interviewReportModel = require("../models/interviewReport.model");
 const {
@@ -385,10 +387,12 @@ async function updateRoadmapProgressController(req, res) {
         .json({ message: "completed must be a boolean." });
     }
 
-    const interviewReport = await interviewReportModel.findOne({
-      _id: interviewId,
-      user: req.user.id,
-    });
+    const interviewReport = await interviewReportModel
+      .findOne({
+        _id: interviewId,
+        user: req.user.id,
+      })
+      .select("preparationPlan");
 
     if (!interviewReport) {
       return res.status(404).json({ message: "Interview report not found." });
@@ -404,25 +408,154 @@ async function updateRoadmapProgressController(req, res) {
       return res.status(400).json({ message: "Task index out of range." });
     }
 
-    const completedSet = new Set(dayEntry.completedTasks || []);
-    if (completed) {
-      completedSet.add(taskIndex);
-    } else {
-      completedSet.delete(taskIndex);
-    }
-    dayEntry.completedTasks = Array.from(completedSet).sort((a, b) => a - b);
+    const updateOperator = completed
+      ? { $addToSet: { "preparationPlan.$.completedTasks": taskIndex } }
+      : { $pull: { "preparationPlan.$.completedTasks": taskIndex } };
 
-    await interviewReport.save();
+    const updatedReport = await interviewReportModel.findOneAndUpdate(
+      {
+        _id: interviewId,
+        user: req.user.id,
+        "preparationPlan.day": day,
+      },
+      updateOperator,
+      { new: true },
+    );
 
     return res.status(200).json({
       message: "Roadmap progress updated.",
-      preparationPlan: interviewReport.preparationPlan,
+      preparationPlan: updatedReport.preparationPlan,
     });
   } catch (error) {
     console.error("Error updating roadmap progress:", error);
     return res
       .status(500)
       .json({ message: "Failed to update roadmap progress." });
+  }
+}
+
+/**
+ * @description Controller to handle follow-up coach questions with pinned or inferred context.
+ */
+async function streamCoachController(req, res) {
+  const sendSseEvent = (event, data) => {
+    if (res.writableEnded) return;
+    res.write(`event: ${event}\n`);
+    res.write(`data: ${JSON.stringify(data)}\n\n`);
+  };
+
+  try {
+    const { interviewId } = req.params;
+    if (!mongoose.isValidObjectId(interviewId)) {
+      return res.status(400).json({ message: "Invalid interview report ID." });
+    }
+
+    const { text: message, error: msgError } = sanitizeWithLimit(
+      req.body.message,
+      MAX_COACH_MESSAGE_CHARS,
+      "Coach message",
+    );
+    if (msgError) {
+      return res.status(400).json({ message: msgError });
+    }
+    if (!message) {
+      return res
+        .status(400)
+        .json({ message: "Please enter a question for the coach." });
+    }
+
+    const activeSection = ["technical", "behavioral", "roadmap"].includes(
+      req.body.activeSection,
+    )
+      ? req.body.activeSection
+      : "technical";
+
+    const rawPinned = req.body.pinnedItem;
+    const pinnedItem =
+      rawPinned &&
+      ["technical", "behavioral", "roadmap"].includes(rawPinned.type) &&
+      Number.isInteger(rawPinned.index) &&
+      rawPinned.index >= 0
+        ? { type: rawPinned.type, index: rawPinned.index }
+        : null;
+
+    const interviewReport = await interviewReportModel.findOne({
+      _id: interviewId,
+      user: req.user.id,
+    });
+
+    if (!interviewReport) {
+      return res.status(404).json({ message: "Interview report not found." });
+    }
+
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+
+    const streamResult = await generateCoachReplyStream({
+      report: interviewReport,
+      activeSection,
+      pinnedItem,
+      message,
+      onDelta: (textChunk) => {
+        sendSseEvent("delta", { text: textChunk });
+      },
+    });
+
+    const userMsgEntry = {
+      role: "user",
+      content: message,
+      contextLabel: streamResult.contextLabel,
+      createdAt: new Date(),
+    };
+    const assistantMsgEntry = {
+      role: "assistant",
+      content: streamResult.reply,
+      contextLabel: streamResult.contextLabel,
+      createdAt: new Date(),
+    };
+
+    const updatedReport = await interviewReportModel.findOneAndUpdate(
+      { _id: interviewId, user: req.user.id },
+      {
+        $push: {
+          coachMessages: {
+            $each: [userMsgEntry, assistantMsgEntry],
+            $slice: -20,
+          },
+        },
+      },
+      { new: true },
+    );
+
+    const suggestedPrompts = await generateCoachSuggestions({
+      contextLabel: streamResult.contextLabel,
+      userMessage: message,
+      reply: streamResult.reply,
+    });
+
+    sendSseEvent("done", {
+      reply: streamResult.reply,
+      contextLabel: streamResult.contextLabel,
+      suggestedPrompts,
+      coachMessages: updatedReport?.coachMessages || [],
+    });
+    return res.end();
+  } catch (error) {
+    console.error("Error streaming coach reply:", error);
+    if (res.headersSent) {
+      sendSseEvent("error", {
+        message:
+          "Failed to stream coach reply. The AI service may be busy—please try again.",
+      });
+      return res.end();
+    }
+    return res.status(502).json({
+      message:
+        "Failed to get a response from the interview coach. Please try again.",
+    });
   }
 }
 
@@ -556,6 +689,7 @@ module.exports = {
   generateResumePdfController,
   evaluateAnswerController,
   updateRoadmapProgressController,
+  streamCoachController,
   askCoachController,
   clearCoachHistoryController,
 };
