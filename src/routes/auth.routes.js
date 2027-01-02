@@ -60,8 +60,19 @@ authRouter.post(
 );
 
 /**
+ * @route POST /api/auth/refresh
+ * @description Rotate refresh token and issue new access + refresh token cookies
+ * @access Public (uses refreshToken httpOnly cookie)
+ */
+authRouter.post(
+  "/refresh",
+  standardApiRateLimiter,
+  authController.refreshTokenController,
+);
+
+/**
  * @route GET /api/auth/logout
- * @description Logout the authenticated user and blacklist the JWT
+ * @description Logout the authenticated user and revoke tokens
  * @access Public
  */
 authRouter.get(

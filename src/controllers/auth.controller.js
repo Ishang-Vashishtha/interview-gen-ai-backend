@@ -15,16 +15,128 @@ const DEMO_USER_NAME = "Demo Visitor";
 const OTP_TTL_SECONDS = 10 * 60; // 10 minutes
 const OTP_RESEND_COOLDOWN_SECONDS = 60;
 const MAX_OTP_ATTEMPTS = 5;
+const ACCESS_TOKEN_TTL_SECONDS = 15 * 60; // 15 minutes
+const REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
+const DEMO_REFRESH_TOKEN_TTL_SECONDS = 24 * 60 * 60; // 24 hours
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function getCookieOptions() {
+function getAccessSecret() {
+  return process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET;
+}
+
+function getRefreshSecret() {
+  return process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET;
+}
+
+function getBaseCookieOptions() {
   const isCrossSiteProd =
     process.env.NODE_ENV === "production" || process.env.RENDER === "true";
   return {
     httpOnly: true,
     secure: isCrossSiteProd,
     sameSite: isCrossSiteProd ? "none" : "lax",
-    maxAge: 24 * 60 * 60 * 1000, // 1 day
+  };
+}
+
+function getAccessCookieOptions() {
+  return {
+    ...getBaseCookieOptions(),
+    path: "/",
+    maxAge: ACCESS_TOKEN_TTL_SECONDS * 1000,
+  };
+}
+
+function getRefreshCookieOptions(maxAgeSeconds) {
+  return {
+    ...getBaseCookieOptions(),
+    path: "/api/auth",
+    maxAge: maxAgeSeconds * 1000,
+  };
+}
+
+function clearAuthCookies(res) {
+  const base = getBaseCookieOptions();
+  res.clearCookie("accessToken", { ...base, path: "/" });
+  res.clearCookie("refreshToken", { ...base, path: "/api/auth" });
+  res.clearCookie("token", { ...base, path: "/" });
+}
+
+function getRefreshRedisKey(userId, jti) {
+  return `rt:${userId}:${jti}`;
+}
+
+async function revokeAllUserRefreshTokens(userId) {
+  if (!redisClient.isOpen || !userId) return;
+  try {
+    const keys = [];
+    for await (const key of redisClient.scanIterator({
+      MATCH: `rt:${userId}:*`,
+      COUNT: 100,
+    })) {
+      keys.push(key);
+    }
+    if (keys.length > 0) {
+      await redisClient.del(keys);
+    }
+  } catch (err) {
+    console.warn("Failed to revoke user refresh tokens:", err.message);
+  }
+}
+
+async function issueAuthSession(res, user) {
+  const isDemo = Boolean(user.isDemo);
+  const displayUsername = isDemo ? DEMO_USER_NAME : user.username;
+  const accessJti = crypto.randomUUID();
+  const refreshJti = crypto.randomUUID();
+  const refreshTtlSeconds = isDemo
+    ? DEMO_REFRESH_TOKEN_TTL_SECONDS
+    : REFRESH_TOKEN_TTL_SECONDS;
+
+  const accessToken = jwt.sign(
+    {
+      id: user._id,
+      username: displayUsername,
+      isDemo,
+      type: "access",
+      jti: accessJti,
+    },
+    getAccessSecret(),
+    { expiresIn: ACCESS_TOKEN_TTL_SECONDS },
+  );
+
+  const refreshToken = jwt.sign(
+    {
+      id: user._id,
+      isDemo,
+      type: "refresh",
+      jti: refreshJti,
+    },
+    getRefreshSecret(),
+    { expiresIn: refreshTtlSeconds },
+  );
+
+  if (redisClient.isOpen) {
+    await redisClient.set(
+      getRefreshRedisKey(user._id, refreshJti),
+      "active",
+      { EX: refreshTtlSeconds },
+    );
+  }
+
+  res.cookie("accessToken", accessToken, getAccessCookieOptions());
+  res.cookie(
+    "refreshToken",
+    refreshToken,
+    getRefreshCookieOptions(refreshTtlSeconds),
+  );
+  // Remove legacy single-token cookie if present
+  res.clearCookie("token", { ...getBaseCookieOptions(), path: "/" });
+
+  return {
+    id: user._id,
+    username: displayUsername,
+    email: user.email,
+    isDemo,
   };
 }
 
@@ -236,26 +348,11 @@ async function verifyOtpController(req, res) {
 
     await redisClient.del([otpKey, cooldownKey]);
 
-    const token = jwt.sign(
-      {
-        id: user._id,
-        username: user.username,
-        isDemo: Boolean(user.isDemo),
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: "1d" },
-    );
-
-    res.cookie("token", token, getCookieOptions());
+    const userPayload = await issueAuthSession(res, user);
 
     return res.status(201).json({
       message: "Email verified and user registered successfully.",
-      user: {
-        id: user._id,
-        username: user.username,
-        email: user.email,
-        isDemo: Boolean(user.isDemo),
-      },
+      user: userPayload,
     });
   } catch (error) {
     console.error("Error in verifyOtpController:", error);
@@ -370,26 +467,11 @@ async function loginUserController(req, res) {
       return res.status(400).json({ message: "Invalid password" });
     }
 
-    const token = jwt.sign(
-      {
-        id: user._id,
-        username: user.username,
-        isDemo: Boolean(user.isDemo),
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: "1d" },
-    );
-
-    res.cookie("token", token, getCookieOptions());
+    const userPayload = await issueAuthSession(res, user);
 
     return res.status(200).json({
       message: "User logged in successfully",
-      user: {
-        id: user._id,
-        username: user.username,
-        email: user.email,
-        isDemo: Boolean(user.isDemo),
-      },
+      user: userPayload,
     });
   } catch (error) {
     console.error("Error in loginUserController:", error);
@@ -398,28 +480,101 @@ async function loginUserController(req, res) {
 }
 
 /**
+ * @name refreshTokenController
+ * @description Rotate refresh token in Redis and issue a fresh access + refresh token pair
+ * @access Public (requires refreshToken cookie)
+ */
+async function refreshTokenController(req, res) {
+  try {
+    const refreshToken = req.cookies?.refreshToken;
+    if (!refreshToken) {
+      return res.status(401).json({ message: "Refresh token not provided." });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(refreshToken, getRefreshSecret());
+    } catch {
+      clearAuthCookies(res);
+      return res
+        .status(401)
+        .json({ message: "Invalid or expired refresh token." });
+    }
+
+    if (decoded?.type !== "refresh" || !decoded?.id || !decoded?.jti) {
+      clearAuthCookies(res);
+      return res.status(401).json({ message: "Invalid refresh token." });
+    }
+
+    if (redisClient.isOpen) {
+      const consumed = await redisClient.del(
+        getRefreshRedisKey(decoded.id, decoded.jti),
+      );
+      if (!consumed) {
+        // Reuse detected or session already revoked — invalidate all active refresh sessions
+        await revokeAllUserRefreshTokens(decoded.id);
+        clearAuthCookies(res);
+        return res
+          .status(401)
+          .json({ message: "Session expired. Please sign in again." });
+      }
+    }
+
+    const user = await userModel.findById(decoded.id);
+    if (!user) {
+      clearAuthCookies(res);
+      return res
+        .status(401)
+        .json({ message: "Session expired. Please sign in again." });
+    }
+
+    const userPayload = await issueAuthSession(res, user);
+    return res.status(200).json({
+      message: "Token refreshed successfully.",
+      user: userPayload,
+    });
+  } catch (error) {
+    console.error("Error in refreshTokenController:", error);
+    return res.status(500).json({ message: "Failed to refresh session." });
+  }
+}
+
+/**
  * @name logoutUserController
- * @description Logout the authenticated user by clearing the cookie and blacklisting the JWT
+ * @description Logout the authenticated user by clearing auth cookies and revoking access + refresh tokens in Redis
  * @access Public
  */
 async function logoutUserController(req, res) {
   try {
-    const token = req.cookies.token;
+    const accessToken = req.cookies?.accessToken || req.cookies?.token;
+    const refreshToken = req.cookies?.refreshToken;
+    const nowSec = Math.floor(Date.now() / 1000);
 
-    if (token) {
-      const decoded = jwt.decode(token);
-      if (decoded?.exp) {
-        const ttl = decoded.exp - Math.floor(Date.now() / 1000);
-        if (ttl > 0) {
-          await redisClient.set(token, "blacklisted", {
-            EX: ttl,
-          });
+    if (redisClient.isOpen) {
+      if (accessToken) {
+        const decoded = jwt.decode(accessToken);
+        if (decoded?.exp) {
+          const ttl = decoded.exp - nowSec;
+          if (ttl > 0) {
+            const blKey = decoded.jti
+              ? `bl:access:${decoded.jti}`
+              : accessToken;
+            await redisClient.set(blKey, "blacklisted", { EX: ttl });
+          }
+        }
+      }
+
+      if (refreshToken) {
+        const decodedRefresh = jwt.decode(refreshToken);
+        if (decodedRefresh?.id && decodedRefresh?.jti) {
+          await redisClient.del(
+            getRefreshRedisKey(decodedRefresh.id, decodedRefresh.jti),
+          );
         }
       }
     }
 
-    const { maxAge, ...clearCookieOptions } = getCookieOptions();
-    res.clearCookie("token", clearCookieOptions);
+    clearAuthCookies(res);
 
     return res.status(200).json({
       message: "Logged out successfully",
@@ -479,26 +634,11 @@ async function demoLoginController(req, res) {
 
     await ensureDemoSampleReport(demoUser._id, demoExpiresAt);
 
-    const token = jwt.sign(
-      {
-        id: demoUser._id,
-        username: DEMO_USER_NAME,
-        isDemo: true,
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: "1d" },
-    );
-
-    res.cookie("token", token, getCookieOptions());
+    const userPayload = await issueAuthSession(res, demoUser);
 
     return res.status(200).json({
       message: "Signed in to Demo Mode.",
-      user: {
-        id: demoUser._id,
-        username: DEMO_USER_NAME,
-        email: demoUser.email,
-        isDemo: true,
-      },
+      user: userPayload,
     });
   } catch (error) {
     console.error("Error in demoLoginController:", error);
@@ -512,6 +652,7 @@ module.exports = {
   resendOtpController,
   loginUserController,
   demoLoginController,
+  refreshTokenController,
   logoutUserController,
   getMecontroller,
 };
