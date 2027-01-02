@@ -991,7 +991,7 @@ COACHING RULES:
 2. If <focused_item> is provided, prioritize answering about that exact question or roadmap day.
 3. Be practical, concise, and clear—use concrete examples from the candidate's background when suggesting how to answer or prepare, and never fabricate experience.
 4. Reply directly in clean, readable Markdown (no JSON wrapper).
-5. At the very end of your reply, on a new line, append ${SUGGESTIONS_MARKER} followed by 2 to 3 short candidate follow-up questions (each under 70 characters, one per line starting with "- ").
+5. At the very end of your reply, on a new line, append ${SUGGESTIONS_MARKER} followed by 2 to 3 short candidate follow-up questions in plain text only (no Markdown bold/italics/backticks, each under 70 characters, one per line starting with "- ").
 `.trim();
 
 function parseEmbeddedSuggestions(rawTail) {
@@ -1001,7 +1001,10 @@ function parseEmbeddedSuggestions(rawTail) {
     .map((line) =>
       line
         .replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "")
-        .replace(/^["'`]|["'`]$/g, "")
+        .replace(/\*\*|__|~~|`/g, "")
+        .replace(/\*([^*]+)\*/g, "$1")
+        .replace(/_([^_]+)_/g, "$1")
+        .replace(/^["']|["']$/g, "")
         .trim(),
     )
     .filter((line) => line.length >= 6 && line.length <= 120)

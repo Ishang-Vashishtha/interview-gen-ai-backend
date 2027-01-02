@@ -69,11 +69,15 @@ async function revokeAllUserRefreshTokens(userId) {
   if (!redisClient.isOpen || !userId) return;
   try {
     const keys = [];
-    for await (const key of redisClient.scanIterator({
+    for await (const batch of redisClient.scanIterator({
       MATCH: `rt:${userId}:*`,
       COUNT: 100,
     })) {
-      keys.push(key);
+      if (Array.isArray(batch)) {
+        keys.push(...batch);
+      } else if (batch) {
+        keys.push(batch);
+      }
     }
     if (keys.length > 0) {
       await redisClient.del(keys);
